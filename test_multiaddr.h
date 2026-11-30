@@ -4,9 +4,8 @@
 #include "multiaddr/varhexutils.h"
 
 /* Modern libp2p multiaddr protocols that were previously unparseable
- * (p2p-circuit, tls, noise, wss, dns*, webrtc*). Each must at least parse
- * (string -> bytes) without error. webtransport is intentionally excluded:
- * its canonical code 465 is still occupied by the mislabeled quic-v1 entry. */
+ * (p2p-circuit, tls, noise, wss, dns*, webrtc*, webtransport). Each must at
+ * least parse (string -> bytes) without error. */
 int test_new_protocols_parse() {
 	const char* addrs[] = {
 		"/ip4/1.2.3.4/tcp/4001/p2p/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/p2p-circuit/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
@@ -14,7 +13,7 @@ int test_new_protocols_parse() {
 		"/ip4/1.2.3.4/tcp/4001/noise/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
 		"/dns4/example.com/tcp/443/wss/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
 		"/dnsaddr/bootstrap.libp2p.io/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
-		"/ip4/1.2.3.4/tcp/4001/webrtc-direct/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+		"/ip4/1.2.3.4/udp/4001/quic-v1/webtransport/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
 	};
 	int ok = 1;
 	for (size_t i = 0; i < sizeof(addrs) / sizeof(addrs[0]); i++) {
@@ -25,6 +24,32 @@ int test_new_protocols_parse() {
 		} else {
 			multiaddress_free(ma);
 		}
+	}
+	return ok;
+}
+
+/* Golden bytes: protocol codes must be encoded as varints (multiaddr spec).
+ * Verifies the corrected canonical codes (udp=273, p2p=421, quic-v1=461) and
+ * multi-byte varint codes (p2p-circuit=290, tls=448). */
+int test_varint_code_bytes() {
+	struct { const char* addr; const char* tail_hex; } cases[] = {
+		{ "/ip4/1.2.3.4/tcp/4001",             "0401020304060fa1" },
+		{ "/ip4/1.2.3.4/udp/4001",             "040102030491020fa1" },   /* udp=273 -> 91 02 */
+		{ "/ip4/1.2.3.4/tcp/4001/p2p-circuit", "0401020304060fa1a202" }, /* p2p-circuit=290 -> a2 02 */
+		{ "/ip4/1.2.3.4/tcp/4001/tls",         "0401020304060fa1c003" }, /* tls=448 -> c0 03 */
+		{ "/ip4/1.2.3.4/udp/4001/quic-v1",     "040102030491020fa1cd03" }, /* quic-v1=461 -> cd 03 */
+	};
+	int ok = 1;
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		struct MultiAddress* ma = multiaddress_new_from_string(cases[i].addr);
+		if (ma == NULL) { ok = 0; continue; }
+		char got[256]; got[0] = '\0';
+		for (size_t b = 0; b < ma->bsize; b++) { char t[3]; sprintf(t, "%02x", ma->bytes[b]); strcat(got, t); }
+		if (strcmp(got, cases[i].tail_hex) != 0) {
+			fprintf(stderr, "%s: got %s want %s\n", cases[i].addr, got, cases[i].tail_hex);
+			ok = 0;
+		}
+		multiaddress_free(ma);
 	}
 	return ok;
 }

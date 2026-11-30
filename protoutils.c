@@ -10,10 +10,30 @@
 #include <arpa/inet.h>
 #include "multiaddr/base58.h"
 #include "multiaddr/varhexutils.h"
+#include "multiaddr/varint.h"
 #include "multiaddr/protocols.h"
 #include "multiaddr/protoutils.h"
 
 extern char *strtok_r(char *, const char *, char **);
+
+/* Append a multiaddr protocol code to the hex `processed` buffer as a proper
+ * varint (the multiaddr spec encodes the code as an unsigned varint). This
+ * replaces the old Int_To_Hex emit, which wrote big-endian hex bytes and only
+ * coincided with varint for codes < 128 — so codes >= 128 (p2p=421, udp=273,
+ * p2p-circuit=290, tls=448, ...) produced non-compliant binary. For codes < 128
+ * the varint is a single byte, identical to the previous output. */
+static void append_code_varint_hex(char* processed, uint64_t code) {
+	char tmp[3];
+	do {
+		uint8_t b = (uint8_t)(code & 0x7f);
+		code >>= 7;
+		if (code)
+			b |= 0x80;
+		sprintf(tmp, "%02x", b);
+		strcat(processed, tmp);
+	} while (code);
+}
+
 
 //////////////////////////////////////////////////////////
 char ASCII2bits(char ch) {
@@ -313,7 +333,6 @@ int bytes_to_string(char** buffer, const uint8_t* in_bytes, int in_bytes_size)
 	char hex[(in_bytes_size*2)+1];
 	//Positioning for memory jump:
 	int lastpos = 0;
-	char pid[3];
 
 	// set up variables
 	load_protocols(&head);
@@ -321,7 +340,7 @@ int bytes_to_string(char** buffer, const uint8_t* in_bytes, int in_bytes_size)
 	char* tmp = (char*)Var_To_Hex((char*)in_bytes, size);
 	memcpy(hex, tmp, in_bytes_size * 2);
 	free(tmp);
-	pid[2] = 0;
+	(void)bytes;
 
 	// allocate memory for results
 	*buffer = malloc(800);
@@ -331,87 +350,124 @@ int bytes_to_string(char** buffer, const uint8_t* in_bytes, int in_bytes_size)
 
 	//Process Hex String
 	NAX:
-	//Stage 1 ID:
-	pid[0] = hex[lastpos];
-	pid[1] = hex[lastpos+1];
-
-	int protocol_int = Hex_To_Int(pid);
-	struct Protocol* protocol = proto_with_deccode(head, protocol_int);
-	if(protocol != NULL)
 	{
-		//////////Stage 2: Address
-		if(strcmp(protocol->name,"ipfs")!=0)
-		{
-			lastpos = lastpos+2;
-			char address[(protocol->size/4)+1];
-			memset(address, 0, (protocol->size / 4) + 1);
-			memcpy(address, &hex[lastpos], protocol->size / 4);
-			//////////Stage 3 Process it back to string
-			lastpos= lastpos+(protocol->size/4);
+		/* Stage 1: varint-decode the protocol code from the hex string
+		 * (2 hex chars per byte). Codes >= 128 span multiple bytes. */
+		uint64_t code = 0;
+		int code_shift = 0;
+		int code_hexlen = 0;
+		while (hex[lastpos + code_hexlen] != '\0' && code_hexlen < 20) {
+			char b2[3];
+			b2[0] = hex[lastpos + code_hexlen];
+			b2[1] = hex[lastpos + code_hexlen + 1];
+			b2[2] = '\0';
+			int byte = Hex_To_Int(b2);
+			code |= (uint64_t)(byte & 0x7f) << code_shift;
+			code_hexlen += 2;
+			code_shift += 7;
+			if (!(byte & 0x80))
+				break;
+		}
+		int protocol_int = (int)code;
+		struct Protocol* protocol = proto_with_deccode(head, protocol_int);
+		if (protocol == NULL) {
+			/* Unknown code: stop rendering (best effort). */
+			strcat(results, "/");
+			unload_protocols(head);
+			return 1;
+		}
+		lastpos += code_hexlen;
 
-			//////////Address:
-			//Keeping Valgrind happy
-			char name[30];
-			bzero(name,30);
-			strcpy(name, protocol->name);
-			//
+		char name[30];
+		bzero(name, 30);
+		strcpy(name, protocol->name);
+
+		if (protocol->size == 0) {
+			/* Marker protocol: no address component. */
+			strcat(results, "/");
+			strcat(results, name);
+			if (lastpos < size * 2)
+				goto NAX;
+		} else if (protocol->size == -1) {
+			/* Variable length: varint(byte_len) || bytes. */
+			uint64_t alen = 0;
+			int ashift = 0;
+			int alen_hexlen = 0;
+			while (hex[lastpos + alen_hexlen] != '\0' && alen_hexlen < 20) {
+				char b2[3];
+				b2[0] = hex[lastpos + alen_hexlen];
+				b2[1] = hex[lastpos + alen_hexlen + 1];
+				b2[2] = '\0';
+				int byte = Hex_To_Int(b2);
+				alen |= (uint64_t)(byte & 0x7f) << ashift;
+				alen_hexlen += 2;
+				ashift += 7;
+				if (!(byte & 0x80))
+					break;
+			}
+			lastpos += alen_hexlen;
+			size_t bodyhex = (size_t)alen * 2;
+			/* Guard against a malformed/absurd length that would overflow the
+			 * hex buffer or a stack VLA. */
+			if ((size_t)lastpos + bodyhex > (size_t)(size * 2)) {
+				strcat(results, "/");
+				unload_protocols(head);
+				return 1;
+			}
+			char addrhex[bodyhex + 1];
+			memset(addrhex, 0, sizeof(addrhex));
+			memcpy(addrhex, &hex[lastpos], bodyhex);
+			lastpos += bodyhex;
+
 			strcat(results, "/");
 			strcat(results, name);
 			strcat(results, "/");
-			if(strcmp(name, "ip4")==0)
-			{
-				strcat(results,int2ip(Hex_To_Int(address)));
+			if (strcmp(name, "ipfs") == 0 || strcmp(name, "p2p") == 0) {
+				/* peer id: base58-encode the raw multihash bytes. */
+				size_t num_bytes = 0;
+				unsigned char* addrbuf = Hex_To_Var(addrhex, &num_bytes);
+				size_t b58_size = num_bytes * 2 + 4;
+				unsigned char b58[b58_size];
+				memset(b58, 0, b58_size);
+				unsigned char* ptr_b58 = b58;
+				int rs = multiaddr_encoding_base58_encode(addrbuf, num_bytes, &ptr_b58, &b58_size);
+				free(addrbuf);
+				if (rs == 0) {
+					unload_protocols(head);
+					return 0;
+				}
+				strcat(results, (char*)b58);
+			} else {
+				/* string protocol (dns, dnsaddr, unix, ...): bytes are ASCII. */
+				for (size_t i = 0; i < (size_t)alen; i++) {
+					char cb[3] = { addrhex[2 * i], addrhex[2 * i + 1], '\0' };
+					char c = (char)Hex_To_Int(cb);
+					strncat(results, &c, 1);
+				}
 			}
-			else if(strcmp(name, "tcp")==0)
-			{
-				char a[5];
-					sprintf(a,"%lu",Hex_To_Int(address));
-					strcat(results,a);
-			}
-			else if(strcmp(name, "udp")==0)
-			{
-				char a[5];
-				sprintf(a,"%lu",Hex_To_Int(address));
-				strcat(results,a);
-			}
-			/////////////Done processing this, move to next if there is more.
-			if(lastpos<size*2)
-			{
+			if (lastpos < size * 2)
 				goto NAX;
-			}
-		}
-		else//IPFS CASE
-		{
-			lastpos = lastpos + 4;
-			//fetch the size of the address based on the varint prefix
-			char prefixedvarint[3];
-			memset(prefixedvarint, 0, 3);
-			memcpy(prefixedvarint, &hex[lastpos-2], 2);
-			int addrsize = HexVar_To_Num_32(prefixedvarint);
+		} else {
+			/* Fixed-size address (size in bits; hex chars = size/4). */
+			int addr_hexlen = protocol->size / 4;
+			char address[addr_hexlen + 1];
+			memset(address, 0, sizeof(address));
+			memcpy(address, &hex[lastpos], addr_hexlen);
+			lastpos += addr_hexlen;
 
-			// get the ipfs address as hex values
-			unsigned char IPFS_ADDR[addrsize+1];
-			memset(IPFS_ADDR, 0, addrsize + 1);
-			memcpy(IPFS_ADDR, &hex[lastpos], addrsize);
-			// convert the address from hex values to a binary array
-			size_t num_bytes = 0;
-			unsigned char* addrbuf = Hex_To_Var((char*)IPFS_ADDR, &num_bytes);
-			size_t b58_size = strlen((char*)IPFS_ADDR);
-			unsigned char b58[b58_size];
-			memset(b58, 0, b58_size);
-			unsigned char *ptr_b58 = b58;
-			int returnstatus = multiaddr_encoding_base58_encode(addrbuf, num_bytes, &ptr_b58, &b58_size);
-			free(addrbuf);
-			if(returnstatus == 0)
-			{
-				fprintf(stderr, "Unable to base58 encode MultiAddress %s\n", IPFS_ADDR);
-				unload_protocols(head);
-				return 0;
+			strcat(results, "/");
+			strcat(results, name);
+			strcat(results, "/");
+			if (strcmp(name, "ip4") == 0) {
+				strcat(results, int2ip(Hex_To_Int(address)));
+			} else if (strcmp(name, "tcp") == 0 || strcmp(name, "udp") == 0) {
+				char a[8];
+				sprintf(a, "%lu", Hex_To_Int(address));
+				strcat(results, a);
 			}
-			strcat(results, "/");
-			strcat(results, protocol->name);
-			strcat(results, "/");
-			strcat(results, (char*)b58);
+			/* other fixed-size protocols: value not rendered (best effort) */
+			if (lastpos < size * 2)
+				goto NAX;
 		}
 	}
 	strcat(results, "/");
@@ -520,7 +576,7 @@ char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, 
 			}
 			break;
 		}
-		case 17: //Udp
+		case 273: //Udp
 		{
 			if(atoi(incoming)<65536&&atoi(incoming)>0)
 			{
@@ -577,43 +633,45 @@ char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, 
 		{
 			return "ERR";
 		}
-		case 42://IPFS - !!!
+		case 421://ipfs / p2p - base58 peer id (multihash)
 		{
-			// decode the base58 to bytes
-			char * incoming_copy = NULL;
-			incoming_copy = (char*)incoming;
+			// decode the base58 peer id to its raw multihash bytes
+			char * incoming_copy = (char*)incoming;
 			size_t incoming_copy_size = strlen(incoming_copy);
 			size_t result_buffer_length = multiaddr_encoding_base58_decode_max_size((unsigned char*)incoming_copy);
 			unsigned char result_buffer[result_buffer_length];
 			unsigned char* ptr_to_result = result_buffer;
 			memset(result_buffer, 0, result_buffer_length);
-			// now get the decoded address
 			int return_value = multiaddr_encoding_base58_decode(incoming_copy, incoming_copy_size, &ptr_to_result, &result_buffer_length);
 			if (return_value == 0)
-			{
 				return "ERR";
-			}
 
-			// throw everything in a hex string so we can debug the results
-			char addr_encoded[300];
-			memset(addr_encoded, 0, 300);
-			int ilen = 0;
-			for(int i = 0; i < result_buffer_length; i++)
-			{
-				// get the char so we can see it in the debugger
-				char miu[3];
-				sprintf(miu,"%02x", ptr_to_result[i]);
-				strcat(addr_encoded, miu);
-			}
-			ilen = strlen(addr_encoded);
-			char prefixed[3];
-			memset(prefixed, 0, 3);
-			strcpy(prefixed,Num_To_HexVar_32(ilen));
-			*results_size = ilen + 3;
+			/* multiaddr encodes the peer id as varint(byte_len) || raw bytes.
+			 * (Previously this emitted varint(hex_char_count) with a buggy
+			 * always-0x80 varint, i.e. double the correct length.) Build the
+			 * hex: varint(byte_len) then each byte as two hex chars. */
+			size_t blen = result_buffer_length;
+			char lenhex[12];
+			lenhex[0] = '\0';
+			uint64_t lv = (uint64_t)blen;
+			do {
+				uint8_t b = (uint8_t)(lv & 0x7f);
+				lv >>= 7;
+				if (lv) b |= 0x80;
+				char t[3]; sprintf(t, "%02x", b); strcat(lenhex, t);
+			} while (lv);
+			size_t bodyhex = blen * 2;
+			*results_size = (int)(strlen(lenhex) + bodyhex + 1);
 			*results = malloc(*results_size);
+			if (*results == NULL)
+				return "ERR";
 			memset(*results, 0, *results_size);
-			strcat(*results, prefixed); // 2 bytes
-			strcat(*results, addr_encoded); // ilen bytes + null terminator
+			strcat(*results, lenhex);
+			for (size_t i = 0; i < blen; i++) {
+				char miu[3];
+				sprintf(miu, "%02x", ptr_to_result[i]);
+				strcat(*results, miu);
+			}
 			return *results;
 		}
 		case 480://http
@@ -637,9 +695,10 @@ char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, 
 			return "ERR";
 		}
 		case 460://quic
-		case 465://quic-v1
+		case 461://quic-v1
 		case 448://tls
 		case 454://noise
+		case 465://webtransport
 		case 478://wss
 		case 290://p2p-circuit
 		case 280://webrtc-direct
@@ -663,16 +722,14 @@ char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, 
 		{
 			/* Variable-length string address: varint(byte_len) || raw bytes,
 			 * assembled here as hex for the caller's hex `processed` buffer.
-			 * Only 1-byte varint lengths (< 128) are supported. */
+			 * slen < 128 so the varint length is a single byte (no 0x80 bit). */
 			size_t slen = strlen(incoming);
 			if (slen == 0 || slen >= 128)
 				return "ERR";
 			char* hexout = (char*)malloc(2 + 2 * slen + 1);
 			if (hexout == NULL)
 				return "ERR";
-			char* pfx = Num_To_HexVar_32((uint32_t)slen);
-			hexout[0] = pfx[0];
-			hexout[1] = pfx[1];
+			sprintf(hexout, "%02x", (unsigned)slen); /* 1-byte varint length */
 			for (size_t i = 0; i < slen; i++)
 				sprintf(hexout + 2 + 2 * i, "%02x", (unsigned char)incoming[i]);
 			hexout[2 + 2 * slen] = '\0';
@@ -732,7 +789,7 @@ int string_to_bytes(uint8_t** finalbytes, size_t* realbbsize, const char* strx, 
 			protx = proto_with_name(head, wp);
 			if(protx != NULL)
 			{
-				strcat(processed, Int_To_Hex(protx->deccode));
+				append_code_varint_hex(processed, (uint64_t)protx->deccode);
 				if (protx->size == 0)
 					firstorsecond = 1; // no address for this protocol
 				else

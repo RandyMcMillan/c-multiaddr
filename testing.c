@@ -5,6 +5,7 @@
 const char* names[] = {
 		"test_new_from_string",
 		"test_new_protocols_parse",
+		"test_varint_code_bytes",
 		"test_full",
 		"test_hex_to_var",
 		"test_int_to_hex",
@@ -18,6 +19,7 @@ const char* names[] = {
 int (*funcs[])(void) = {
 		test_new_from_string,
 		test_new_protocols_parse,
+		test_varint_code_bytes,
 		test_full,
 		test_hex_to_var,
 		test_int_to_hex,
