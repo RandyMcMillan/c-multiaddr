@@ -3,6 +3,32 @@
 #include "multiaddr/multiaddr.h"
 #include "multiaddr/varhexutils.h"
 
+/* Modern libp2p multiaddr protocols that were previously unparseable
+ * (p2p-circuit, tls, noise, wss, dns*, webrtc*). Each must at least parse
+ * (string -> bytes) without error. webtransport is intentionally excluded:
+ * its canonical code 465 is still occupied by the mislabeled quic-v1 entry. */
+int test_new_protocols_parse() {
+	const char* addrs[] = {
+		"/ip4/1.2.3.4/tcp/4001/p2p/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/p2p-circuit/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+		"/ip4/1.2.3.4/tcp/4001/tls/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+		"/ip4/1.2.3.4/tcp/4001/noise/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+		"/dns4/example.com/tcp/443/wss/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+		"/dnsaddr/bootstrap.libp2p.io/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+		"/ip4/1.2.3.4/tcp/4001/webrtc-direct/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+	};
+	int ok = 1;
+	for (size_t i = 0; i < sizeof(addrs) / sizeof(addrs[0]); i++) {
+		struct MultiAddress* ma = multiaddress_new_from_string(addrs[i]);
+		if (ma == NULL) {
+			fprintf(stderr, "failed to parse: %s\n", addrs[i]);
+			ok = 0;
+		} else {
+			multiaddress_free(ma);
+		}
+	}
+	return ok;
+}
+
 int test_new_like_libp2p() {
 	int retVal = 0;
 	char* ip = "10.211.55.2";

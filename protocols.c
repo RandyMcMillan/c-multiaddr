@@ -59,10 +59,19 @@ void unload_protocols(struct ProtocolListItem* head)
 int load_protocols(struct ProtocolListItem** head)
 {
 	unload_protocols(*head);
-	int num_protocols = 17;
-	int dec_code[] = {4, 41, 6, 17, 33, 132, 301, 302, 42, 42, 480, 443, 477, 444, 275, 460, 465};
-	int size[] = {32, 128, 16, 16, 16, 16, 0, 0, -1, -1, 0, 0, 0, 10, 0, 0, 0 };
-	char* name[] = { "ip4", "ip6", "tcp", "udp", "dccp", "sctp", "udt", "utp", "ipfs", "p2p", "http", "https", "ws", "onion", "libp2p-webrtc-star", "quic", "quic-v1" };
+	/* Codes/sizes follow multiformats/multiaddr protocols.csv. This change is
+	 * purely ADDITIVE: existing entries (including the historically wrong udp=17
+	 * and p2p/ipfs=42) are left untouched because both the string encoder and the
+	 * bytes_to_string decoder key off these exact codes; correcting them is a
+	 * separate, riskier change. webtransport (canonical 465) is intentionally
+	 * omitted here because quic-v1 is (incorrectly) already using 465. */
+	int num_protocols = 30;
+	int dec_code[] = {4, 41, 6, 17, 33, 132, 301, 302, 42, 42, 480, 443, 477, 444, 275, 460, 465,
+	                  53, 54, 55, 56, 400, 445, 448, 449, 454, 466, 478, 290, 280, 281};
+	int size[] = {32, 128, 16, 16, 16, 16, 0, 0, -1, -1, 0, 0, 0, 10, 0, 0, 0,
+	              -1, -1, -1, -1, -1, 296, 0, -1, 0, -1, 0, 0, 0 };
+	char* name[] = { "ip4", "ip6", "tcp", "udp", "dccp", "sctp", "udt", "utp", "ipfs", "p2p", "http", "https", "ws", "onion", "libp2p-webrtc-star", "quic", "quic-v1",
+	                 "dns", "dns4", "dns6", "dnsaddr", "unix", "onion3", "tls", "sni", "noise", "certhash", "wss", "p2p-circuit", "webrtc-direct", "webrtc" };
 	struct ProtocolListItem* last = NULL;
 	for(int i = 0; i < num_protocols; i++) {
 		struct ProtocolListItem* current_item = (struct ProtocolListItem*)malloc(sizeof(struct ProtocolListItem));

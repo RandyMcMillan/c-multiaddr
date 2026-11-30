@@ -638,12 +638,46 @@ char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, 
 		}
 		case 460://quic
 		case 465://quic-v1
+		case 448://tls
+		case 454://noise
+		case 478://wss
+		case 290://p2p-circuit
+		case 280://webrtc-direct
+		case 281://webrtc
 		{
+			/* Marker protocols: no address component follows. */
 			*results = malloc(1);
 			if (*results == NULL)
 				return "ERR";
 			(*results)[0] = '\0';
 			*results_size = 0;
+			return *results;
+		}
+		case 53://dns
+		case 54://dns4
+		case 55://dns6
+		case 56://dnsaddr
+		case 400://unix
+		case 449://sni
+		case 466://certhash
+		{
+			/* Variable-length string address: varint(byte_len) || raw bytes,
+			 * assembled here as hex for the caller's hex `processed` buffer.
+			 * Only 1-byte varint lengths (< 128) are supported. */
+			size_t slen = strlen(incoming);
+			if (slen == 0 || slen >= 128)
+				return "ERR";
+			char* hexout = (char*)malloc(2 + 2 * slen + 1);
+			if (hexout == NULL)
+				return "ERR";
+			char* pfx = Num_To_HexVar_32((uint32_t)slen);
+			hexout[0] = pfx[0];
+			hexout[1] = pfx[1];
+			for (size_t i = 0; i < slen; i++)
+				sprintf(hexout + 2 + 2 * i, "%02x", (unsigned char)incoming[i]);
+			hexout[2 + 2 * slen] = '\0';
+			*results = hexout;
+			*results_size = 2 + 2 * slen;
 			return *results;
 		}
 		default:
