@@ -157,7 +157,11 @@ int multiaddr_encoding_base58_encode(const unsigned char* data, size_t binsz, un
 	}
 	
 	if (zcount) {
-		memset(b58, '1', zcount);
+		/* Write the leading '1's into the OUTPUT BUFFER — this used to
+		 * memset the b58 pointer variable itself, corrupting the caller's
+		 * stack for any input starting with 0x00 bytes (every identity
+		 * multihash, i.e. all ed25519 peer ids). */
+		memset(*b58, '1', zcount);
 	}
 	for (i = zcount; j < (ssize_t)size; ++i, ++j) {
 		(*b58)[i] = b58digits_ordered[buf[j]];
