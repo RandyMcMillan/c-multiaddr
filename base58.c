@@ -111,7 +111,27 @@ int multiaddr_encoding_base58_decode(const char* b58, size_t base58_size, unsign
 		--*binszp;
 	}
 	*binszp += zerocount;
-	
+
+	/* Left-align the result. The bignum emission above is RIGHT-aligned in
+	 * the caller's capacity buffer (zero-padded to binsz), and the
+	 * zerocount prefix is only accounted in *binszp, never written — so
+	 * bin[0..*binszp) historically contained leading padding zeros.
+	 * Callers read from bin[0], which turned base58 strings whose decoded
+	 * form starts with a zero byte (every ed25519 peer id: "12D3KooW…"
+	 * decodes to 00 24 …) into a DOUBLED leading zero (00 00 24 …). That
+	 * corrupted `from` in signed pubsub envelopes — the gossipsub
+	 * key-substitution guard compares from against the key-derived peer
+	 * id and dropped every ed25519-signed message as "signature invalid".
+	 * The significant bytes (zerocount zeros + bignum) already occupy the
+	 * LAST *binszp bytes of the buffer (the pad region is all zeros), so
+	 * move them to the front. */
+	{
+		size_t final_len = *binszp;
+		size_t offset = binsz - final_len;
+		if (offset > 0)
+			memmove(*bin, *bin + offset, final_len);
+	}
+
 	memset(outi, 0, outisz * sizeof(*outi));
 	return 1;
 }
