@@ -307,7 +307,7 @@ uint64_t ip2int(const char * ipconvertint)
 char * int2ip(int inputintip)
 {
 	uint32_t ipint = inputintip;
-	static char xxx_int2ip_result[16] = "\0";
+	static __thread char xxx_int2ip_result[16] = "\0";
 	bzero(xxx_int2ip_result,16);
 	uint32_t ipint0 = (ipint >> 8*3) % 256;
 	uint32_t ipint1 = (ipint >> 8*2) % 256;
@@ -487,7 +487,7 @@ int bytes_to_string(char** buffer, const uint8_t* in_bytes, int in_bytes_size)
  */
 char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, size_t incoming_size, char** results, int* results_size)
 {
-	static char astb__stringy[800] = "\0";
+	static __thread char astb__stringy[800] = "\0";
 	memset(astb__stringy, 0, 800);
 
 	int code = 0;
@@ -499,7 +499,13 @@ char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, 
 		{
 			char testip[16] = "\0";
 			bzero(testip,16);
-			strcpy(testip,incoming);
+			/* bounded copy: a valid IPv4 string is at most 15 chars;
+			 * anything longer must not reach is_valid_ipv4 (and must
+			 * not overflow testip) */
+			if (incoming == NULL || incoming_size == 0 || incoming_size >= sizeof(testip))
+				return "ERR";
+			memcpy(testip, incoming, incoming_size);
+			testip[incoming_size] = '\0';
 			if(is_valid_ipv4(testip)==1)
 			{
 				uint64_t iip = ip2int(incoming);
@@ -539,7 +545,7 @@ char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, 
 		{
 			if(atoi(incoming)<65536&&atoi(incoming)>0)
 			{
-				static char himm_woot[5] = "\0";
+				static __thread char himm_woot[5] = "\0";
 				bzero(himm_woot, 5);
 				strcpy(himm_woot, Int_To_Hex(atoi(incoming)));
 				if(himm_woot[2] == '\0')
@@ -580,7 +586,7 @@ char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, 
 		{
 			if(atoi(incoming)<65536&&atoi(incoming)>0)
 			{
-				static char himm_woot2[5] = "\0";
+				static __thread char himm_woot2[5] = "\0";
 				bzero(himm_woot2, 5);
 				strcpy(himm_woot2, Int_To_Hex(atoi(incoming)));
 				if(himm_woot2[2] == '\0')

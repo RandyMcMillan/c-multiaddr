@@ -17,7 +17,7 @@
 }*/
 int8_t Var_Bytes_Count(uint8_t * countbytesofthis)
 {
-	static int8_t xrzk_bytescnt = 0;
+	static __thread int8_t xrzk_bytescnt = 0;
 	for(int8_t i=0; i<10; i++)
 	{
 		if(countbytesofthis[i] != 0)
@@ -29,25 +29,25 @@ int8_t Var_Bytes_Count(uint8_t * countbytesofthis)
 }
 uint8_t * Num_To_Varint_64(uint64_t TOV64INPUT) //UINT64_T TO VARINT
 {
-	static uint8_t buffy_001[60] = {0};
+	static __thread uint8_t buffy_001[60] = {0};
 	uvarint_encode64(TOV64INPUT, buffy_001, 60);
 	return buffy_001;
 }
 uint8_t * Num_To_Varint_32(uint32_t TOV32INPUT) // UINT32_T TO VARINT
 {
-	static uint8_t buffy_032[60] = {0};
+	static __thread uint8_t buffy_032[60] = {0};
 	uvarint_encode32(TOV32INPUT, buffy_032, 60);
 	return buffy_032;
 }
 uint64_t * Varint_To_Num_64(uint8_t TON64INPUT[60]) //VARINT TO UINT64_t
 {
-	static uint64_t varintdecode_001 = 0;
+	static __thread uint64_t varintdecode_001 = 0;
 	uvarint_decode64(TON64INPUT, 60, &varintdecode_001);
 	return &varintdecode_001;
 }
 uint32_t * Varint_To_Num_32(uint8_t TON32INPUT[60]) //VARINT TO UINT32_t
 {
-	static uint32_t varintdecode_032 = 0;
+	static __thread uint32_t varintdecode_032 = 0;
 	uvarint_decode32(TON32INPUT, 60, &varintdecode_032);
 	return &varintdecode_032;
 }
@@ -58,7 +58,7 @@ uint32_t * Varint_To_Num_32(uint8_t TON32INPUT[60]) //VARINT TO UINT32_t
  */
 char * Int_To_Hex(uint64_t int2hex) //VAR[binformat] TO HEX
 {
-	static char result[50];
+	static __thread char result[50];
 	memset(result, 0, 50);
 	sprintf(result, "%02lX", int2hex);
 	int slen = strlen(result);
@@ -169,7 +169,7 @@ void convert(char * convert_result, uint8_t * buf)					//Both of them read them 
 }
 char * Num_To_HexVar_64(uint64_t TOHVINPUT) //UINT64 TO HEXIFIED VAR
 {											//Code to varint - py
-	static char convert_result[800]="\0";//Note that the hex resulted from this will differ from py
+	static __thread char convert_result[800]="\0";//Note that the hex resulted from this will differ from py
 	bzero(convert_result,800);
 	memset(convert_result,0,sizeof(convert_result));//But if you make sure the string is always 20 chars in size
 	uint8_t buf[400] = {0};
@@ -196,7 +196,7 @@ void convert2(char * convert_result2, uint8_t * bufhx)
 }
 char * Num_To_HexVar_32(uint32_t TOHVINPUT) //UINT32 TO HEXIFIED VAR
 {											//Code to varint - py
-	static char convert_result2[3]="\0";
+	static __thread char convert_result2[3]="\0";
 	bzero(convert_result2,3);
 	convert_result2[2] = '\0';
 	memset(convert_result2,0,sizeof(convert_result2));
@@ -226,7 +226,7 @@ uint64_t HexVar_To_Num_64(char * theHEXstring) //HEXIFIED VAR TO UINT64_T
 		i++;
 		x++;
 	}
-	static uint64_t decoded;
+	static __thread uint64_t decoded;
 	uvarint_decode64 (buffy, 400, &decoded);
 	return decoded;
 }
@@ -252,7 +252,7 @@ uint32_t HexVar_To_Num_32(char theHEXstring[]) //HEXIFIED VAR TO UINT32_T
 		i++;
 		x++;
 	}
-	static uint32_t decoded;
+	static __thread uint32_t decoded;
 	uvarint_decode32 (buffy, 10, &decoded);
 	return decoded;
 }
