@@ -100,7 +100,8 @@ int is_valid_ipv4(char *ip_str)
 
     // See following link for strtok()
     // http://pubs.opengroup.org/onlinepubs/009695399/functions/strtok_r.html
-    ptr = strtok(ip_str, DELIM);
+    char* saveptr = NULL;
+    ptr = strtok_r(ip_str, DELIM, &saveptr);
 
     if (ptr == NULL)
         err = 1;
@@ -117,7 +118,7 @@ int is_valid_ipv4(char *ip_str)
         /* check for valid IP */
         if (num >= 0 && num <= 255) {
             /* parse remaining string */
-            ptr = strtok(NULL, DELIM);
+            ptr = strtok_r(NULL, DELIM, &saveptr);
             if (ptr != NULL)
                 ++dots;
         } else
@@ -267,8 +268,14 @@ uint64_t ip2int(const char * ipconvertint)
 	int ipat3=0;
 	int ipat4=0;
 	char ip[16];
+	if (ipconvertint == NULL || strlen(ipconvertint) >= sizeof(ip))
+		return 0;
 	strcpy(ip, ipconvertint);
-	iproc = strtok (ip,".");
+	/* strtok is NOT thread-safe: its save pointer is process-global, and
+	 * concurrent embedded inits interleave parses -> atoi(garbage) ->
+	 * segfault (the embedded-start crash). strtok_r keeps state local. */
+	char* saveptr = NULL;
+	iproc = strtok_r(ip, ".", &saveptr);
 	for(int i=0; i<4;i++)
 	{
 		switch(i)
@@ -299,7 +306,7 @@ uint64_t ip2int(const char * ipconvertint)
 				break;
 			}
 		}
-		iproc = strtok (NULL,".");
+		iproc = strtok_r(NULL, ".", &saveptr);
 	}
 	final_result =  ((ipat1*pow(2,24))+(ipat2*pow(2,16))+(ipat3*pow(2,8))+ipat4*1);
 	return final_result;
