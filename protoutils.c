@@ -550,7 +550,8 @@ char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, 
 		}
 		case 6: //Tcp
 		{
-			if(atoi(incoming)<65536&&atoi(incoming)>0)
+			if(incoming[0] != '\0' && strspn(incoming, "0123456789") == strlen(incoming)
+					&& atoi(incoming) < 65536 && atoi(incoming) >= 0)
 			{
 				static __thread char himm_woot[5] = "\0";
 				bzero(himm_woot, 5);
@@ -591,7 +592,8 @@ char* address_string_to_bytes(struct Protocol * protocol, const char *incoming, 
 		}
 		case 273: //Udp
 		{
-			if(atoi(incoming)<65536&&atoi(incoming)>0)
+			if(incoming[0] != '\0' && strspn(incoming, "0123456789") == strlen(incoming)
+					&& atoi(incoming) < 65536 && atoi(incoming) >= 0)
 			{
 				static __thread char himm_woot2[5] = "\0";
 				bzero(himm_woot2, 5);
@@ -838,7 +840,9 @@ int string_to_bytes(uint8_t** finalbytes, size_t* realbbsize, const char* strx, 
 	protx=NULL;
 	unload_protocols(head);
 
-	if(malf==1)
+	/* firstorsecond != 1: trailing delimiter left an address-taking protocol
+	 * (e.g. "/ip4/127.0.0.1/tcp/") without its address token. */
+	if(malf==1 || firstorsecond != 1)
 	{
 		return 0;
 	}

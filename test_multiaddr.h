@@ -306,3 +306,38 @@ int test_multiaddr_bytes() {
 
 }
 
+/* Port 0 (ephemeral bind) is valid for tcp/udp; negative, non-numeric, and
+ * >65535 ports stay rejected. */
+int test_ephemeral_port_zero() {
+	const char* good[] = {
+		"/ip4/127.0.0.1/tcp/0",
+		"/ip4/127.0.0.1/udp/0",
+		"/ip4/127.0.0.1/tcp/0/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+	};
+	const char* bad[] = {
+		"/ip4/127.0.0.1/tcp/-1",
+		"/ip4/127.0.0.1/tcp/65536",
+		"/ip4/127.0.0.1/tcp/abc",
+		"/ip4/127.0.0.1/tcp/",
+	};
+	int ok = 1;
+	for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++) {
+		struct MultiAddress* ma = multiaddress_new_from_string(good[i]);
+		if (ma == NULL || multiaddress_get_ip_port(ma) != 0) {
+			fprintf(stderr, "expected port 0 to parse: %s\n", good[i]);
+			ok = 0;
+		}
+		if (ma != NULL)
+			multiaddress_free(ma);
+	}
+	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		struct MultiAddress* ma = multiaddress_new_from_string(bad[i]);
+		if (ma != NULL) {
+			fprintf(stderr, "expected invalid port to be rejected: %s\n", bad[i]);
+			multiaddress_free(ma);
+			ok = 0;
+		}
+	}
+	return ok;
+}
+

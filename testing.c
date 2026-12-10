@@ -13,7 +13,8 @@ const char* names[] = {
 		"test_multiaddr_peer_id",
 		"test_multiaddr_get_peer_id",
 		"test_multiaddr_bytes",
-		"test_new_like_libp2p"
+		"test_new_like_libp2p",
+		"test_ephemeral_port_zero"
 };
 
 int (*funcs[])(void) = {
@@ -27,7 +28,8 @@ int (*funcs[])(void) = {
 		test_multiaddr_peer_id,
 		test_multiaddr_get_peer_id,
 		test_multiaddr_bytes,
-		test_new_like_libp2p
+		test_new_like_libp2p,
+		test_ephemeral_port_zero
 };
 
 int testit(const char* name, int (*func)(void)) {
